@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SITE } from "../lib/site";
+import { SITE, whatsappLink } from "../lib/site";
 import { LegalPage } from "../ui/LegalPage";
 
 export const metadata: Metadata = { title: "درباره و تماس | FileTransfer.ir" };
@@ -17,6 +17,7 @@ export default function AboutPage() {
       <ul>
         {SITE.address && <li>نشانی: {SITE.address}{SITE.postalCode && <>، کد پستی <bdi>{SITE.postalCode}</bdi></>}</li>}
         {SITE.phone && <li>تلفن: <a href={`tel:${SITE.phone}`}><bdi>{SITE.phone}</bdi></a></li>}
+        <li>واتس‌اپ (پشتیبانی، رسید پرداخت، نظر و قدردانی): <a href={whatsappLink("سلام، ")} target="_blank" rel="noopener"><bdi dir="ltr">+{SITE.whatsapp}</bdi></a></li>
         {SITE.email && <li>ایمیل: <a href={`mailto:${SITE.email}`}><bdi>{SITE.email}</bdi></a></li>}
         <li>سایت اداره‌کننده: <a href={SITE.operatorUrl} rel="me noopener" target="_blank"><bdi>mbaneshi.ir</bdi></a></li>
       </ul>

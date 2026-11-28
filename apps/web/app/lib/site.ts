@@ -8,10 +8,21 @@ export const SITE = {
   postalCode: "",
   phone: "",
   email: "",
+  // WhatsApp in international form, digits only (wa.me needs it this way). Used for receipts and messages.
+  whatsapp: "989177171260",
   // Version of the legal texts. Change it whenever a legal page changes in meaning.
   termsVersion: "۱٫۰",
   termsDate: "۵ آذر ۱۴۰۵",
 };
+
+// Card-to-card payment until the online gateway exists. Shown only to logged-in users, on the payment step.
+export const PAYMENT = {
+  card: "5022291082282748",
+  holder: "مهدی بانشی",
+};
+
+// wa.me link with a ready-made message.
+export const whatsappLink = (text: string) => `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
 
 export const LEGAL_LINKS = [
   { href: "/terms", label: "شرایط استفاده" },
