@@ -272,3 +272,24 @@ footer { border-top: 1px solid var(--line); padding: 25px 0 30px; color: var(--m
   .primary, .features article, .navLinks a, .mono-icon { transition: none; }
   .primary:hover, .features article:hover { transform: none; }
 }
+
+/* Card-to-card purchase (BuyPlan) */
+.buy { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.buy h3 { font-size: 15px; margin: 0 0 12px; }
+.planPick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.planPick button {
+  display: grid; gap: 4px; text-align: start; padding: 12px; border-radius: 10px; cursor: pointer;
+  background: var(--ink); color: var(--mist); border: 1.5px solid var(--line); font: inherit;
+  transition: border-color 200ms var(--ease);
+}
+.planPick button:hover { border-color: var(--mist-2); }
+.planPick button.on { border-color: var(--accent); }
+.planPick b { font-size: 14px; }
+.planPick span { color: var(--accent); font-weight: 700; font-size: 13px; }
+.planPick small { color: var(--mist-2); font-size: 11px; }
+.steps { list-style: persian; margin: 16px 0 0; padding-inline-start: 20px; display: grid; gap: 14px; font-size: 13.5px; line-height: 2; color: var(--mist); }
+.steps .muted { display: block; }
+.cardBox { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 6px 0 2px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px; background: var(--ink); }
+.cardNo { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 17px; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+.primary.wa { display: block; width: fit-content; margin-top: 8px; padding: 10px 22px; }
+@media (max-width: 700px) { .planPick { grid-template-columns: 1fr; } }

@@ -1,10 +1,11 @@
-import { LEGAL_LINKS, SITE } from "../lib/site";
+import { LEGAL_LINKS, SITE, whatsappLink } from "../lib/site";
 
 export function Footer() {
   return (
     <footer>
       <nav className="footLinks" aria-label="صفحه‌های قانونی">
         {LEGAL_LINKS.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
+        <a href={whatsappLink("سلام، دربارهٔ FileTransfer.ir پیامی دارم:\n")} target="_blank" rel="noopener">پیام، نظر یا قدردانی در واتس‌اپ</a>
       </nav>
       <div className="footMeta">
         <span>© ۱۴۰۵ <bdi>{SITE.name}</bdi></span>

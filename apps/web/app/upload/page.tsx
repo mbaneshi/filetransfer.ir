@@ -5,6 +5,7 @@ import { ApiError, api, daysUntil, errorMessage, formatBytes, formatDate } from 
 import { PLANS, fa } from "../lib/plans";
 import { startUpload, type UploadHandle } from "../lib/upload";
 import { Footer } from "../ui/Footer";
+import { BuyPlan } from "../ui/BuyPlan";
 import { SiteNav } from "../ui/SiteNav";
 
 type FileRow = { id: string; name: string; sizeBytes: number; createdAt: string; expiresAt?: string };
@@ -44,13 +45,16 @@ function Meter({ label, used, total }: { label: string; used: number; total: num
   );
 }
 
-function AccountPanel({ account }: { account: Account }) {
+const RENEW_DAYS = 5; // offer renewal this many days before the plan ends
+
+function AccountPanel({ account, phone }: { account: Account; phone: string }) {
   const p = account.plan;
   if (!p) {
     return (
       <section className="account">
-        <header><h3>طرح فعالی ندارید</h3><a className="login" href="/#plans">دیدن طرح‌ها</a></header>
-        <p className="muted">برای آپلود به یک طرح نیاز دارید. تا راه‌اندازی پرداخت آنلاین، طرح‌ها را پشتیبانی فعال می‌کند. راه تماس در صفحه‌ی <a href="/about">درباره‌ی ما</a> است.</p>
+        <header><h3>طرح فعالی ندارید</h3><a className="login" href="/#plans">مقایسهٔ طرح‌ها</a></header>
+        <p className="muted">برای آپلود به یک طرح نیاز دارید. تا راه‌اندازی پرداخت آنلاین، پرداخت کارت‌به‌کارت است.</p>
+        <BuyPlan phone={phone} title="خرید طرح" />
       </section>
     );
   }
@@ -65,6 +69,7 @@ function AccountPanel({ account }: { account: Account }) {
       <Meter label="فضای ذخیره‌سازی" used={account.storageUsedBytes} total={p.storageBytes} />
       <Meter label="ترافیک دانلود این دوره" used={account.trafficUsedBytes ?? 0} total={p.downloadBytes} />
       <p className="muted">هر فایل تا {formatBytes(p.maxFileBytes)}؛ نگهداری هر فایل {fa(p.retentionDays)} روز.</p>
+      {(!p.active || daysUntil(p.expiresAt) <= RENEW_DAYS) && <BuyPlan phone={phone} title="تمدید طرح" />}
     </section>
   );
 }
@@ -76,6 +81,7 @@ export default function UploadPage() {
   const [links, setLinks] = useState<Record<string, string>>({});
   const [account, setAccount] = useState<Account | null>(null);
   const [hours, setHours] = useState<Record<string, number>>({});
+  const [phone, setPhone] = useState("");
   const handle = useRef<UploadHandle | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -84,6 +90,7 @@ export default function UploadPage() {
       setFiles((await api<{ files: FileRow[] }>("/files")).files);
       // The panel is extra: an API without plans has no /account, and the page still works.
       setAccount(await api<Account>("/account").catch(() => null));
+      api<{ user: { phone: string } }>("/auth/me").then((r) => setPhone(r.user.phone), () => {});
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) window.location.replace("/login?next=/upload");
       else setError(errorMessage(e));
@@ -128,6 +135,8 @@ export default function UploadPage() {
     }
   }
 
+  // With plans enforced, the uploader only appears once a plan is active; before that the purchase box leads.
+  const canUpload = !account?.plansEnforced || !!account.plan?.active;
   const pct = progress ? Math.floor((progress.sent / progress.total) * 100) : 0;
 
   return (
@@ -137,7 +146,9 @@ export default function UploadPage() {
       {files === null ? (
         <div className="uploadCard dash"><p className="muted">{error || "در حال بررسی ورود…"}</p></div>
       ) : (<>
-      <section
+      {account?.plansEnforced && <AccountPanel account={account} phone={phone} />}
+
+      {canUpload && <section
         className="uploadCard dash"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files[0]); }}
@@ -158,11 +169,9 @@ export default function UploadPage() {
           </>
         )}
         <input ref={input} type="file" hidden onChange={(e) => pick(e.target.files?.[0])} />
-      </section>
+      </section>}
 
       {error && <div className="error center" role="alert">{error}</div>}
-
-      {account?.plansEnforced && <AccountPanel account={account} />}
 
       <section className="list">
         <h3>فایل‌های من</h3>
