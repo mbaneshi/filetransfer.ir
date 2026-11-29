@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Test shim for curl. Logs "curl <key> <args>" to $SHIM_LOG. key = "download" for Bale file URLs,
+# else the last path segment of the URL. Reply: $SHIM_DIR/curl.<key>.<n> (nth call) or curl.<key>;
+# exit code from the matching .exit file. Honors -K - (url from stdin), -o, -w '%{http_code}', -f.
+# shellcheck disable=SC2012
+# Copies every uploaded document=@file to $SHIM_DIR/uploads/<n>.
+url=""; out=""; wfmt=""; failflag=0; args=("$@")
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -K) [ "$2" = - ] && url=$(sed -n 's/^url = "\(.*\)"$/\1/p'); shift ;;
+    -o) out="$2"; shift ;;
+    -w) wfmt="$2"; shift ;;
+    -f|-fsS|-fsSI) failflag=1 ;;
+    -F|--form-string) case "$2" in document=@*) n=$(ls "$SHIM_DIR/uploads" | wc -l | tr -d ' '); cp "${2#document=@}" "$SHIM_DIR/uploads/$(printf %03d $((n+1)))";; esac; shift ;;
+    http*) url="$1" ;;
+  esac
+  shift
+done
+case "$url" in */file/bot*) key=download ;; *) p="${url%%\?*}"; key="${p##*/}" ;; esac
+echo "curl $key ${args[*]}" >> "$SHIM_LOG"
+n=$(grep -c "^curl $key " "$SHIM_LOG")
+body="$SHIM_DIR/curl.$key.$n"; [ -f "$body" ] || body="$SHIM_DIR/curl.$key"
+code_f="$SHIM_DIR/curl.$key.$n.exit"; [ -f "$code_f" ] || code_f="$SHIM_DIR/curl.$key.exit"
+if [ -f "$code_f" ] && [ "$(cat "$code_f")" != 0 ]; then
+  echo "curl: ($(cat "$code_f")) Failed to connect to $url" >&2   # real curl can echo the URL; scripts must hide it
+  exit "$(cat "$code_f")"
+fi
+if [ "$key" = download ]; then src="$SHIM_DIR/files/${url#*/file/bot*/}"; else src="$body"; fi
+http=200; [ -f "$SHIM_DIR/curl.$key.code" ] && http=$(cat "$SHIM_DIR/curl.$key.code")
+[ -f "$src" ] || { [ "$key" = download ] && http=404; }
+if [ "$failflag" = 1 ] && [ "$http" -ge 400 ]; then exit 22; fi
+if [ -n "$out" ]; then { [ -f "$src" ] && cat "$src"; } > "$out"; else { [ -f "$src" ] && cat "$src"; } || { [ -f "$src" ] || printf '{"ok":false}'; }; fi
+[ -n "$wfmt" ] && printf '%s' "${wfmt//%\{http_code\}/$http}"
+exit 0
