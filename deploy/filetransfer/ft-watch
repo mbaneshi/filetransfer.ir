@@ -18,6 +18,8 @@ log() { echo "$(date -u +%FT%TZ) ft-watch $*"; }
 . "$HERE/bale.sh"
 load_ops_env "$OPS_ENV" 2>/dev/null || { log "not watching: $OPS_ENV missing or not filled in"; exit 0; }
 mkdir -p "$STATE"
+# Read the clock before the checks: slow checks must not push the run out of the heartbeat window.
+NOW="${FT_TEHRAN_NOW:-$(if [ -n "${FT_TEHRAN_CLOCK:-}" ]; then "$FT_TEHRAN_CLOCK"; else tehran_time %H%M; fi)}"
 
 # Each check prints what is wrong and returns 1, or returns 0.
 check_web() {
@@ -45,6 +47,9 @@ check_disk() {
 check_backup() {
   [ -n "$(find "$BACKUPS" -maxdepth 1 -name 'pg-*.sql.gz' -mmin -1560 2>/dev/null | head -n 1)" ] \
     || { echo "no Postgres dump in the last 26 h in $BACKUPS"; return 1; }
+  # The off-box copy can fail on paths that send no message; its manifest's age is the ground truth.
+  find "$BACKUPS" -maxdepth 1 -name 'pg-*.bale' -mmin -1560 -exec grep -lx 'status=complete' {} + 2>/dev/null | grep -q . && return 0
+  echo "no complete off-box copy (Bale) in the last 26 h"; return 1
 }
 
 # State file per check: "ok" or "failN" (N consecutive failures).
@@ -79,7 +84,7 @@ heartbeat() {
 case "${1:-}" in
   "")
     watch
-    case "${FT_TEHRAN_NOW:-$(tehran_time %H%M)}" in 090[0-4]) heartbeat || log "heartbeat could not be sent" ;; esac ;;
+    case "$NOW" in 090[0-4]) heartbeat || log "heartbeat could not be sent" ;; esac ;;
   heartbeat) heartbeat || exit 1 ;;
   *) echo "usage: ft-watch [heartbeat]" >&2; exit 2 ;;
 esac

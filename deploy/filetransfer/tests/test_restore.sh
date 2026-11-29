@@ -19,7 +19,7 @@ test_pass_when_counts_match() {
   assert_contains "$SHIM_LOG" "restore-test PASS"; assert_contains "$SHIM_LOG" "users=2"
   cmp -s "$SHIM_DIR/restored.sql" "$SHIM_DIR/dump.sql" || fail "restored SQL differs from the dump"
   assert_contains "$SHIM_LOG" "docker run -d --name ft-restore-test --network none"
-  assert_contains "$SHIM_LOG" "docker rm -f ft-restore-test"
+  assert_contains "$SHIM_LOG" "docker rm -fv ft-restore-test"
 }
 
 test_fail_on_sha_mismatch() {
@@ -49,14 +49,14 @@ test_incomplete_manifest_ignored() {
 test_container_removed_on_decrypt_failure() {
   restore_env; sed -i.bak 's/^BACKUP_PASSPHRASE=.*/BACKUP_PASSPHRASE=wrong/' "$FT_OPS_ENV"
   if run_restore; then fail "expected failure"; fi
-  assert_contains "$SHIM_LOG" "restore-test FAIL"; assert_contains "$SHIM_LOG" "docker rm -f ft-restore-test"
+  assert_contains "$SHIM_LOG" "restore-test FAIL"; assert_contains "$SHIM_LOG" "docker rm -fv ft-restore-test"
 }
 
 test_container_removed_on_load_failure() {
   restore_env
   printf 'case "$*" in "run "*) echo cafe;; *pg_isready*) exit 0;; "exec "*" -i "*) cat >/dev/null; exit 3;; esac\n' > "$SHIM_DIR/docker.sh"
   if run_restore; then fail "expected failure"; fi
-  assert_contains "$SHIM_LOG" "restore-test FAIL"; assert_contains "$SHIM_LOG" "docker rm -f ft-restore-test"
+  assert_contains "$SHIM_LOG" "restore-test FAIL"; assert_contains "$SHIM_LOG" "docker rm -fv ft-restore-test"
 }
 
 test_if_due_skips_other_times() {
@@ -74,4 +74,17 @@ test_cron_file() {
   grep -Eq '^\*/5 \* \* \* \* root /opt/filetransfer/ft-watch >> /var/log/ft-watch.log 2>&1$' "$c" || fail "ft-watch line"
   grep -Eq '^0 \* \* \* \* root /opt/filetransfer/restore-test --if-due >> /var/log/ft-restore-test.log 2>&1$' "$c" || fail "restore line"
   [ "$(grep -cv '^\(#\|$\|[A-Z_]*=\)' "$c")" = 2 ] || fail "unexpected cron lines"
+}
+
+test_container_removed_with_its_volume() {
+  restore_env; run_restore || fail "restore failed"
+  assert_contains "$SHIM_LOG" "docker rm -fv ft-restore-test"
+}
+
+test_temp_files_on_backup_disk_not_tmp() {
+  restore_env
+  printf 'case "$*" in "run "*) find "$FT_BACKUP_DIR" -maxdepth 1 -name ".restore-*" > "$SHIM_DIR/tmpseen";; esac\n' >> "$SHIM_DIR/docker.sh"
+  run_restore || fail "restore failed"
+  [ -s "$SHIM_DIR/tmpseen" ] || fail "restore temp dir is not under the backup dir"
+  [ -z "$(find "$FT_BACKUP_DIR" -maxdepth 1 -name '.restore-*')" ] || fail "temp dir left behind"
 }

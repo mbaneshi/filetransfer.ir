@@ -4,6 +4,7 @@ watch_env() {
   printf 'BALE_BOT_TOKEN=%s\nBALE_CHAT_ID=-1001\nBACKUP_PASSPHRASE=pw\nFT_PUBLIC_URL=https://ft.test\n' "$BALE_BOT_TOKEN" > "$SANDBOX/ops.env"
   export FT_TEHRAN_NOW=1200 FT_OPS_ENV="$SANDBOX/ops.env" FT_STATE_DIR="$SANDBOX/state" FT_BACKUP_DIR="$SANDBOX/backups"
   mkdir -p "$FT_BACKUP_DIR"; echo dump > "$FT_BACKUP_DIR/pg-20261129-034500.sql.gz"
+  printf "parts=1\nstatus=complete\n" > "$FT_BACKUP_DIR/pg-20261129-034500.bale"
   canned version.json '{"version": "0.1.5", "commit": "abc"}'
   canned me '{"error":"unauthenticated"}'; echo 401 > "$SHIM_DIR/curl.me.code"
   canned sendMessage '{"ok":true}'
@@ -52,6 +53,11 @@ test_disk_full() {
   run_watch; run_watch; assert_contains "$SHIM_LOG" "DOWN: disk"
 }
 
+test_incomplete_offbox_copy_alerts() {
+  watch_env; printf 'parts=1\n' > "$FT_BACKUP_DIR/pg-20261129-034500.bale"; run_watch; run_watch
+  assert_contains "$SHIM_LOG" "no complete off-box copy"
+}
+
 test_stale_backup() {
   watch_env; touch -t 202001010000 "$FT_BACKUP_DIR/pg-20261129-034500.sql.gz"
   run_watch; run_watch; assert_contains "$SHIM_LOG" "DOWN: backup"
@@ -85,4 +91,22 @@ test_tehran_clock_is_utc_plus_0330() {
   # shellcheck source=/dev/null
   source "$FT_SRC/bale.sh"
   assert_eq "$(tehran_time %H%M 2>/dev/null)" "$(TZ=UTC date -d "@$(( $(date +%s) + 12600 ))" +%H%M 2>/dev/null || TZ=UTC date -r "$(( $(date +%s) + 12600 ))" +%H%M)"
+}
+
+test_heartbeat_window_read_before_slow_checks() {
+  watch_env
+  # the clock is 09:04 when the run starts; checks take so long it is 09:05 afterwards
+  printf '#!/usr/bin/env bash\ngrep -q "^curl " "$SHIM_LOG" && echo 0905 || echo 0904\n' > "$SHIM_DIR/clock"; chmod +x "$SHIM_DIR/clock"
+  unset FT_TEHRAN_NOW; FT_TEHRAN_CLOCK="$SHIM_DIR/clock" run_watch
+  assert_contains "$SHIM_LOG" "OK heartbeat"
+}
+
+test_stale_offbox_copy_alerts() {
+  watch_env; rm "$FT_BACKUP_DIR"/pg-*.bale; run_watch; run_watch
+  assert_contains "$SHIM_LOG" "DOWN: backup"; assert_contains "$SHIM_LOG" "off-box"
+}
+
+test_fresh_offbox_copy_is_ok() {
+  watch_env
+  run_watch; run_watch; assert_eq "$(calls sendMessage)" 0
 }

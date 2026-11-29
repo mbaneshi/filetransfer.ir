@@ -20,8 +20,10 @@ if [ "${1:-}" = --if-due ]; then
 fi
 load_ops_env "$OPS_ENV" || { echo "restore-test: cannot run without a filled-in $OPS_ENV" >&2; exit 1; }
 
-TMP=$(mktemp -d)
-trap 'docker rm -f "$CT" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+# Temp files go on the backup disk, not /tmp (RAM-backed on newer Debian). rm -v: the image declares a
+# VOLUME, and plain rm -f would leave one anonymous volume the size of the database behind on every run.
+TMP=$(mktemp -d "$BACKUPS/.restore-XXXXXX")
+trap 'docker rm -fv "$CT" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
 fail() { echo "restore-test FAIL ${NAME:-none}: $1" >&2; bale_msg "restore-test FAIL ${NAME:-none}: $1" || true; exit 1; }
 
 MAN=""
@@ -38,7 +40,7 @@ for i in $(seq 1 "$PARTS"); do
   id=$(mval "part$i"); [ -n "$id" ] || fail "manifest lacks part$i"
   bale_fetch "$id" "$TMP/part.$(printf %03d "$i")" || fail "part $i/$PARTS could not be downloaded from Bale"
 done
-cat "$TMP"/part.* > "$TMP/dump.enc"
+cat "$TMP"/part.* > "$TMP/dump.enc" && rm -f "$TMP"/part.*
 GOT_SUM=$(openssl dgst -sha256 -r "$TMP/dump.enc" | cut -d' ' -f1)
 [ "$GOT_SUM" = "$WANT_SUM" ] || fail "sha256 of the downloaded backup does not match the manifest"
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in "$TMP/dump.enc" -out "$TMP/dump.sql.gz" 2>/dev/null \
@@ -46,7 +48,7 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in
 gunzip -t "$TMP/dump.sql.gz" 2>/dev/null || fail "decrypted backup is not a valid gzip file"
 
 PW=$(openssl rand -hex 16)
-docker rm -f "$CT" >/dev/null 2>&1
+docker rm -fv "$CT" >/dev/null 2>&1
 docker run -d --name "$CT" --network none -e POSTGRES_PASSWORD="$PW" postgres:18-alpine >/dev/null \
   || fail "could not start the throwaway Postgres"
 # TCP on 127.0.0.1 only answers once the image's init has finished (its init server listens on the socket only).

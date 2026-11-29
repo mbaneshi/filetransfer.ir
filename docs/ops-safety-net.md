@@ -38,7 +38,8 @@ The scripts are installed by `ship.sh` on the next deploy. They stay silent unti
    /opt/filetransfer/backup.sh              # backup ok + the encrypted parts arrive
    /opt/filetransfer/restore-test           # restore-test PASS arrives (about a minute)
    ```
-   If all three arrive, you're done.
+   If all three arrive, you're done. Do step 5 right after step 4: until a first off-box copy exists,
+   ft-watch reports `DOWN: backup — no complete off-box copy`.
 
 ## Restoring the database for real
 
@@ -64,5 +65,6 @@ Only if the box's Postgres data is lost. On the (new) box, with the app stopped:
   not document how long it keeps files, so the box also keeps 14 days of dumps.
 - **Arvan wallet balance:** no public ArvanCloud API for the account balance was found (2026-11-29), so
   there is no low-balance alert. Keep the Arvan panel's own low-credit notifications switched on.
+- After a restore test, `docker volume ls` should show no leftover anonymous volume.
 - Logs on the box: `/var/log/ft-watch.log`, `/var/log/ft-restore-test.log`, `/var/log/ft-backup.log`.
 - Check state lives in `/var/lib/ft-watch/` (one file per check). Deleting it resets the alerts.
