@@ -4,6 +4,8 @@
 # checks the sha256, decrypts, loads the dump into a throwaway postgres:18-alpine with no network, and compares
 # every table's row count with the counts recorded at dump time. Reports PASS or FAIL to Bale; exit 0 or 1.
 # The live database is never touched, and the throwaway container is removed on every path.
+#   restore-test           run now
+#   restore-test --if-due  cron runs this hourly; it acts only on the 1st of the month at 04:xx Tehran time
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OPS_ENV="${FT_OPS_ENV:-/opt/filetransfer/ops.env}"
@@ -13,6 +15,9 @@ NAME=""
 
 # shellcheck source=bale.sh
 . "$HERE/bale.sh"
+if [ "${1:-}" = --if-due ]; then
+  [ "${FT_TEHRAN_NOW:-$(tehran_time %d%H)}" = 0104 ] || exit 0
+fi
 load_ops_env "$OPS_ENV" || { echo "restore-test: cannot run without a filled-in $OPS_ENV" >&2; exit 1; }
 
 TMP=$(mktemp -d)

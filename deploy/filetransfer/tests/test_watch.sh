@@ -2,7 +2,7 @@
 # ft-watch tests. Defaults: everything healthy; each test breaks one thing.
 watch_env() {
   printf 'BALE_BOT_TOKEN=%s\nBALE_CHAT_ID=-1001\nBACKUP_PASSPHRASE=pw\nFT_PUBLIC_URL=https://ft.test\n' "$BALE_BOT_TOKEN" > "$SANDBOX/ops.env"
-  export FT_OPS_ENV="$SANDBOX/ops.env" FT_STATE_DIR="$SANDBOX/state" FT_BACKUP_DIR="$SANDBOX/backups"
+  export FT_TEHRAN_NOW=1200 FT_OPS_ENV="$SANDBOX/ops.env" FT_STATE_DIR="$SANDBOX/state" FT_BACKUP_DIR="$SANDBOX/backups"
   mkdir -p "$FT_BACKUP_DIR"; echo dump > "$FT_BACKUP_DIR/pg-20261129-034500.sql.gz"
   canned version.json '{"version": "0.1.5", "commit": "abc"}'
   canned me '{"error":"unauthenticated"}'; echo 401 > "$SHIM_DIR/curl.me.code"
@@ -72,4 +72,17 @@ test_heartbeat_healthy() {
 test_heartbeat_lists_failures() {
   watch_env; web_down; run_watch heartbeat
   assert_contains "$SHIM_LOG" "failing: web"
+}
+
+test_heartbeat_sent_in_the_0900_window() {
+  watch_env; FT_TEHRAN_NOW=0902 run_watch
+  assert_eq "$(calls sendMessage)" 1; assert_contains "$SHIM_LOG" "OK heartbeat"
+}
+
+test_no_heartbeat_outside_window() { watch_env; FT_TEHRAN_NOW=0905 run_watch; FT_TEHRAN_NOW=0859 run_watch; assert_eq "$(calls sendMessage)" 0; }
+
+test_tehran_clock_is_utc_plus_0330() {
+  # shellcheck source=/dev/null
+  source "$FT_SRC/bale.sh"
+  assert_eq "$(tehran_time %H%M 2>/dev/null)" "$(TZ=UTC date -d "@$(( $(date +%s) + 12600 ))" +%H%M 2>/dev/null || TZ=UTC date -r "$(( $(date +%s) + 12600 ))" +%H%M)"
 }

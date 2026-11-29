@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Watches filetransfer.ir from the box and reports to Bale. Runs from /etc/cron.d/filetransfer-watch:
 #   ft-watch            every 5 min: checks; a message only when a check goes DOWN (2 failures in a row,
-#                       so a deploy restart does not alert) or RECOVERS
-#   ft-watch heartbeat  daily: one "OK heartbeat" message; if it stops arriving, the box itself is dead
+#                       so a deploy restart does not alert) or RECOVERS. The run that falls in 09:00-09:04
+#                       Tehran time also sends the daily "OK heartbeat"; if it stops arriving, the box is dead.
+#   ft-watch heartbeat  send the heartbeat now
 # Quiet (one log line, exit 0) until /opt/filetransfer/ops.env is filled in.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -76,7 +77,9 @@ heartbeat() {
 }
 
 case "${1:-}" in
-  "") watch ;;
+  "")
+    watch
+    case "${FT_TEHRAN_NOW:-$(tehran_time %H%M)}" in 090[0-4]) heartbeat || log "heartbeat could not be sent" ;; esac ;;
   heartbeat) heartbeat || exit 1 ;;
   *) echo "usage: ft-watch [heartbeat]" >&2; exit 2 ;;
 esac

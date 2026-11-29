@@ -59,3 +59,7 @@ load_ops_env() { # <file>: export the ops keys from KEY=VALUE lines; never execu
   done < "$f"
   [ -n "${BALE_BOT_TOKEN:-}" ] && [ -n "${BALE_CHAT_ID:-}" ] || { echo "ops: $f lacks BALE_BOT_TOKEN or BALE_CHAT_ID" >&2; return 1; }
 }
+
+# Tehran wall-clock time, whatever the box's timezone: Iran has kept UTC+03:30 all year since 2022,
+# and a POSIX TZ string needs no tzdata. Usage: tehran_time %H%M
+tehran_time() { TZ=IRST-3:30 date "+$1"; }

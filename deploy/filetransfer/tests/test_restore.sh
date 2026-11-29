@@ -58,3 +58,20 @@ test_container_removed_on_load_failure() {
   if run_restore; then fail "expected failure"; fi
   assert_contains "$SHIM_LOG" "restore-test FAIL"; assert_contains "$SHIM_LOG" "docker rm -f ft-restore-test"
 }
+
+test_if_due_skips_other_times() {
+  restore_env; FT_TEHRAN_NOW=1504 bash "$FT_SRC/restore-test" --if-due || fail "skip must exit 0"
+  assert_eq "$(calls getFile)" 0
+}
+
+test_if_due_runs_on_the_first_at_four() {
+  restore_env; FT_TEHRAN_NOW=0104 bash "$FT_SRC/restore-test" --if-due >> "$SANDBOX/restore.log" 2>&1 || fail "due run failed"
+  assert_contains "$SHIM_LOG" "restore-test PASS"
+}
+
+test_cron_file() {
+  c="$FT_SRC/cron.watch"
+  grep -Eq '^\*/5 \* \* \* \* root /opt/filetransfer/ft-watch >> /var/log/ft-watch.log 2>&1$' "$c" || fail "ft-watch line"
+  grep -Eq '^0 \* \* \* \* root /opt/filetransfer/restore-test --if-due >> /var/log/ft-restore-test.log 2>&1$' "$c" || fail "restore line"
+  [ "$(grep -cv '^\(#\|$\|[A-Z_]*=\)' "$c")" = 2 ] || fail "unexpected cron lines"
+}
