@@ -31,6 +31,17 @@ run "${SCP[@]}" "$STAGE/backup.sh" "$BOX:$REMOTE/backup.sh.new"
 run "${SCP[@]}" "$STAGE/docker-compose.yml" "$BOX:$REMOTE/app/docker-compose.yml.new"
 run "${SSH[@]}" "$BOX" "chmod 755 $REMOTE/bin/ft-deploy.new $REMOTE/backup.sh.new && mv $REMOTE/bin/ft-deploy.new $REMOTE/bin/ft-deploy && mv $REMOTE/backup.sh.new $REMOTE/backup.sh && mv $REMOTE/app/docker-compose.yml.new $REMOTE/app/docker-compose.yml"
 
+# Ops safety net (Bale alerts, off-box backups, restore test). Refreshed on every deploy like backup.sh;
+# skipped for tags that predate it, so shipping an older tag still works. ops.env itself is never touched:
+# the owner writes it (docs/ops-safety-net.md). Until then ft-watch and the off-box copy stay quiet.
+if git cat-file -e "$TAG:deploy/filetransfer/ft-watch" 2>/dev/null; then
+  OPS=(bale.sh ft-watch restore-test ops.env.example cron.watch)
+  for f in "${OPS[@]}"; do git show "$TAG:deploy/filetransfer/$f" > "$STAGE/$f"; done
+  run "${SSH[@]}" "$BOX" "rm -rf $REMOTE/ops.new && mkdir -p $REMOTE/ops.new"
+  run "${SCP[@]}" "${OPS[@]/#/$STAGE/}" "$BOX:$REMOTE/ops.new/"
+  run "${SSH[@]}" "$BOX" "cd $REMOTE/ops.new && chmod 644 bale.sh ops.env.example && chmod 755 ft-watch restore-test && mv bale.sh ft-watch restore-test ops.env.example $REMOTE/ && install -d -m 700 /var/lib/ft-watch && install -m 644 cron.watch /etc/cron.d/filetransfer-watch && cd $REMOTE && rm -rf $REMOTE/ops.new"
+fi
+
 run "${SCP[@]}" "$OUT/bundle.tar.gz" "$BOX:$REMOTE/app/incoming/$TAG.tar.gz"
 if [ "${FT_DRY_RUN:-}" != 1 ]; then
   REMOTE_SUM=$("${SSH[@]}" "$BOX" "sha256sum $REMOTE/app/incoming/$TAG.tar.gz | cut -d' ' -f1")

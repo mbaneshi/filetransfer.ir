@@ -64,7 +64,7 @@ PREV=""
 
 if docker ps --format '{{.Names}}' | grep -qx ft-postgres; then
   log "backup before deploy"
-  "$ROOT/backup.sh" | tee -a "$LOG"
+  FT_OFFBOX=0 "$ROOT/backup.sh" | tee -a "$LOG"   # local only: a Bale outage must never block a deploy
 else
   log "no running ft-postgres: first deploy, nothing to back up"
 fi

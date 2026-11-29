@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Test shim for docker. Logs "docker <args>"; if $SHIM_DIR/docker.sh exists it handles the call.
+echo "docker $*" >> "$SHIM_LOG"
+[ -f "$SHIM_DIR/docker.sh" ] && exec bash "$SHIM_DIR/docker.sh" "$@"
+exit 0

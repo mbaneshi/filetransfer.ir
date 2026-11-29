@@ -1,0 +1,5 @@
+# Installed by ship.sh as /etc/cron.d/filetransfer-watch. The scripts read Tehran time themselves
+# (heartbeat 09:00, restore test on the 1st at 04:00), so this file works whatever the box's timezone is.
+SHELL=/bin/bash
+*/5 * * * * root /opt/filetransfer/ft-watch >> /var/log/ft-watch.log 2>&1
+0 * * * * root /opt/filetransfer/restore-test --if-due >> /var/log/ft-restore-test.log 2>&1
