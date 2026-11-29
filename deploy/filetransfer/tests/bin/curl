@@ -30,5 +30,5 @@ http=200; [ -f "$SHIM_DIR/curl.$key.code" ] && http=$(cat "$SHIM_DIR/curl.$key.c
 [ -f "$src" ] || { [ "$key" = download ] && http=404; }
 if [ "$failflag" = 1 ] && [ "$http" -ge 400 ]; then exit 22; fi
 if [ -n "$out" ]; then { [ -f "$src" ] && cat "$src"; } > "$out"; else { [ -f "$src" ] && cat "$src"; } || { [ -f "$src" ] || printf '{"ok":false}'; }; fi
-[ -n "$wfmt" ] && printf '%s' "${wfmt//%\{http_code\}/$http}"
+[ -n "$wfmt" ] && printf '%b' "${wfmt//%\{http_code\}/$http}"   # curl expands \n in -w
 exit 0

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Watches filetransfer.ir from the box and reports to Bale. Runs from /etc/cron.d/filetransfer-watch:
+#   ft-watch            every 5 min: checks; a message only when a check goes DOWN (2 failures in a row,
+#                       so a deploy restart does not alert) or RECOVERS
+#   ft-watch heartbeat  daily: one "OK heartbeat" message; if it stops arriving, the box itself is dead
+# Quiet (one log line, exit 0) until /opt/filetransfer/ops.env is filled in.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OPS_ENV="${FT_OPS_ENV:-/opt/filetransfer/ops.env}"
+STATE="${FT_STATE_DIR:-/var/lib/ft-watch}"
+BACKUPS="${FT_BACKUP_DIR:-/opt/filetransfer/backups}"
+DISK="${FT_DISK_PATH:-/}"
+CHECKS=(web api containers disk backup)
+log() { echo "$(date -u +%FT%TZ) ft-watch $*"; }
+
+# shellcheck source=bale.sh
+. "$HERE/bale.sh"
+load_ops_env "$OPS_ENV" 2>/dev/null || { log "not watching: $OPS_ENV missing or not filled in"; exit 0; }
+mkdir -p "$STATE"
+
+# Each check prints what is wrong and returns 1, or returns 0.
+check_web() {
+  local code; code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$FT_PUBLIC_URL/version.json" 2>/dev/null)
+  [ "$code" = 200 ] || { echo "version.json answered ${code:-nothing}"; return 1; }
+}
+check_api() {
+  local out code; out=$(curl -s --max-time 15 -w '\n%{http_code}' "$FT_PUBLIC_URL/api/v1/auth/me" 2>/dev/null)
+  code="${out##*$'\n'}"
+  { [ "$code" = 401 ] && grep -q unauthenticated <<<"$out"; } || { echo "/api/v1/auth/me answered ${code:-nothing}, not the API's 401"; return 1; }
+}
+check_containers() {
+  local c st bad=""
+  for c in ft-postgres ft-redis ft-api ft-web; do
+    st=$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null)
+    [ "$st" = healthy ] || bad+="$c=${st:-missing} "
+  done
+  [ -z "$bad" ] || { echo "${bad% }"; return 1; }
+}
+disk_pct() { df -P "$DISK" | awk 'NR==2 {gsub("%", "", $5); print $5}'; }
+check_disk() {
+  local used; used=$(disk_pct)
+  [ -n "$used" ] && [ "$used" -lt 80 ] || { echo "disk ${used:-?}% full (limit 80%)"; return 1; }
+}
+check_backup() {
+  [ -n "$(find "$BACKUPS" -maxdepth 1 -name 'pg-*.sql.gz' -mmin -1560 2>/dev/null | head -n 1)" ] \
+    || { echo "no Postgres dump in the last 26 h in $BACKUPS"; return 1; }
+}
+
+# State file per check: "ok" or "failN" (N consecutive failures).
+watch() {
+  local name prev n detail
+  for name in "${CHECKS[@]}"; do
+    prev=$(cat "$STATE/$name" 2>/dev/null || echo ok)
+    n=0; [[ "$prev" == fail* ]] && n="${prev#fail}"
+    if detail=$("check_$name"); then
+      if [ "$n" -ge 2 ]; then bale_msg "RECOVERED: $name" && echo ok > "$STATE/$name"; else echo ok > "$STATE/$name"; fi
+    else
+      n=$((n + 1))
+      if [ "$n" = 2 ]; then
+        log "DOWN $name: $detail"
+        bale_msg "DOWN: $name — $detail" || n=1   # retry on the next run
+      fi
+      echo "fail$n" > "$STATE/$name"
+    fi
+  done
+}
+
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
+heartbeat() {
+  local name failing="" version newest age="none" size=""
+  for name in "${CHECKS[@]}"; do "check_$name" >/dev/null || failing+="$name "; done
+  version=$(curl -s --max-time 15 "$FT_PUBLIC_URL/version.json" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')
+  newest=$(find "$BACKUPS" -maxdepth 1 -name 'pg-*.sql.gz' 2>/dev/null | sort | tail -n 1)
+  if [ -n "$newest" ]; then age="$(( ($(date +%s) - $(mtime "$newest")) / 3600 ))h"; size=" $(du -h "$newest" | cut -f1)"; fi
+  bale_msg "OK heartbeat — v${version:-?}, disk $(disk_pct)%, last backup ${age}${size}, failing: ${failing:-none}"
+}
+
+case "${1:-}" in
+  "") watch ;;
+  heartbeat) heartbeat || exit 1 ;;
+  *) echo "usage: ft-watch [heartbeat]" >&2; exit 2 ;;
+esac

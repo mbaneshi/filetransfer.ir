@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2016  # single-quoted fixtures are meant literally
 # shellcheck source=/dev/null
 load_bale() { source "$FT_SRC/bale.sh"; }
 
@@ -41,4 +41,17 @@ test_fetch_downloads() {
 test_fetch_missing_file_fails() {
   load_bale; canned getFile '{"ok":true,"result":{"file_id":"F1","file_path":"p/none"}}'
   if bale_fetch F1 "$SANDBOX/got" 2>/dev/null; then fail "expected failure"; fi
+}
+
+test_load_ops_env_reads_keys() {
+  load_bale; printf 'BALE_BOT_TOKEN=t:1\nBALE_CHAT_ID=-5\nBACKUP_PASSPHRASE=a+b/c=\nFT_PUBLIC_URL=https://x.test\nOTHER=$(touch %s/pwned)\n' "$SANDBOX" > "$SANDBOX/ops.env"
+  load_ops_env "$SANDBOX/ops.env" || fail "load failed"
+  assert_eq "$BALE_CHAT_ID" "-5"; assert_eq "$BACKUP_PASSPHRASE" "a+b/c="; assert_eq "$FT_PUBLIC_URL" "https://x.test"
+  [ ! -e "$SANDBOX/pwned" ] || fail "ops.env was executed"
+}
+
+test_load_ops_env_refuses_placeholder() {
+  load_bale; printf 'BALE_BOT_TOKEN=CHANGE_ME\nBALE_CHAT_ID=-5\n' > "$SANDBOX/ops.env"
+  if load_ops_env "$SANDBOX/ops.env" 2>/dev/null; then fail "accepted placeholder"; fi
+  if load_ops_env "$SANDBOX/missing" 2>/dev/null; then fail "accepted missing file"; fi
 }

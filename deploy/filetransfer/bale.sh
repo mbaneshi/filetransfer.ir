@@ -48,3 +48,14 @@ bale_fetch() {
   _bale_curl "file/bot$BALE_BOT_TOKEN/$fpath" 300 -f -o "$2" \
     || { rm -f "$2"; echo "bale: download of $1 failed" >&2; return 1; }
 }
+
+load_ops_env() { # <file>: export the ops keys from KEY=VALUE lines; never executes the file
+  local f="$1" k v
+  [ -f "$f" ] || { echo "ops: $f missing" >&2; return 1; }
+  if grep -Eq '^[A-Z_]+=.*CHANGE_ME' "$f"; then echo "ops: $f still has CHANGE_ME placeholders" >&2; return 1; fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    k="${line%%=*}"; v="${line#*=}"
+    case "$k" in BALE_BOT_TOKEN|BALE_CHAT_ID|BACKUP_PASSPHRASE|FT_PUBLIC_URL) export "$k=$v" ;; esac
+  done < "$f"
+  [ -n "${BALE_BOT_TOKEN:-}" ] && [ -n "${BALE_CHAT_ID:-}" ] || { echo "ops: $f lacks BALE_BOT_TOKEN or BALE_CHAT_ID" >&2; return 1; }
+}
