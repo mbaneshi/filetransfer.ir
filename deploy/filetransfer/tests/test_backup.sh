@@ -1,23 +1,6 @@
 # shellcheck shell=bash disable=SC2016  # single-quoted fixtures are meant literally
-PHONE="+989120000042"
-backup_env() {
-  export FT_BACKUP_DIR="$SANDBOX/backups" FT_OPS_ENV="$SANDBOX/ops.env" FT_CHUNK_SIZE=1k
-  mkdir -p "$FT_BACKUP_DIR"
-  printf 'BALE_BOT_TOKEN=%s\nBALE_CHAT_ID=-1001\nBACKUP_PASSPHRASE=s3cret pass+/=\nFT_PUBLIC_URL=https://ft.test\n' "$BALE_BOT_TOKEN" > "$FT_OPS_ENV"
-  {
-    echo "COPY public.users (id, phone) FROM stdin;"; printf '1\t%s\n2\t+989120000043\n' "$PHONE"; echo '\.'
-    echo "COPY public.files (id) FROM stdin;"; echo a; echo b; echo c; echo '\.'
-    echo "COPY public.shares (id) FROM stdin;"; echo '\.'
-    head -c 6000 /dev/urandom | od -An -tx1 | sed 's/^/-- /'   # incompressible padding: several 1k chunks
-    echo "-- PostgreSQL database dump complete"
-  } > "$SHIM_DIR/dump.sql"
-  printf 'case "$*" in *pg_dump*) cat "$SHIM_DIR/dump.sql";; esac\n' > "$SHIM_DIR/docker.sh"
-  for i in $(seq 1 40); do canned sendDocument "{\"ok\":true,\"result\":{\"document\":{\"file_id\":\"F$i\"}}}" "$i"; done
-  canned sendMessage '{"ok":true}'
-}
-run_backup() { bash "$FT_SRC/backup.sh" >> "$SANDBOX/backup.log" 2>&1; }
-# shellcheck disable=SC2012
-manifest() { ls "$FT_BACKUP_DIR"/pg-*.bale 2>/dev/null | head -n 1; }
+# shellcheck source=fixtures.sh
+source "$TESTS_DIR/fixtures.sh"
 
 test_no_ops_env_unchanged() {
   backup_env; rm "$FT_OPS_ENV"; run_backup || fail "backup failed"

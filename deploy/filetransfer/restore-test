@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Proves the off-box backup can rebuild the database. Monthly from /etc/cron.d/filetransfer-watch, or by hand.
+# Takes the newest complete manifest (pg-<ts>.bale, written by backup.sh), downloads its chunks back FROM BALE,
+# checks the sha256, decrypts, loads the dump into a throwaway postgres:18-alpine with no network, and compares
+# every table's row count with the counts recorded at dump time. Reports PASS or FAIL to Bale; exit 0 or 1.
+# The live database is never touched, and the throwaway container is removed on every path.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OPS_ENV="${FT_OPS_ENV:-/opt/filetransfer/ops.env}"
+BACKUPS="${FT_BACKUP_DIR:-/opt/filetransfer/backups}"
+CT=ft-restore-test
+NAME=""
+
+# shellcheck source=bale.sh
+. "$HERE/bale.sh"
+load_ops_env "$OPS_ENV" || { echo "restore-test: cannot run without a filled-in $OPS_ENV" >&2; exit 1; }
+
+TMP=$(mktemp -d)
+trap 'docker rm -f "$CT" >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+fail() { echo "restore-test FAIL ${NAME:-none}: $1" >&2; bale_msg "restore-test FAIL ${NAME:-none}: $1" || true; exit 1; }
+
+MAN=""
+for m in $(find "$BACKUPS" -maxdepth 1 -name 'pg-*.bale' 2>/dev/null | sort -r); do
+  grep -qx 'status=complete' "$m" && { MAN="$m"; break; }
+done
+[ -n "$MAN" ] || fail "no complete off-box backup manifest in $BACKUPS"
+NAME=$(basename "$MAN" .bale)
+mval() { sed -n "s/^$1=//p" "$MAN" | head -n 1; }
+
+PARTS=$(mval parts); WANT_SUM=$(mval sha256)
+[[ "$PARTS" =~ ^[0-9]+$ ]] && [ "$PARTS" -ge 1 ] || fail "manifest has no part count"
+for i in $(seq 1 "$PARTS"); do
+  id=$(mval "part$i"); [ -n "$id" ] || fail "manifest lacks part$i"
+  bale_fetch "$id" "$TMP/part.$(printf %03d "$i")" || fail "part $i/$PARTS could not be downloaded from Bale"
+done
+cat "$TMP"/part.* > "$TMP/dump.enc"
+GOT_SUM=$(openssl dgst -sha256 -r "$TMP/dump.enc" | cut -d' ' -f1)
+[ "$GOT_SUM" = "$WANT_SUM" ] || fail "sha256 of the downloaded backup does not match the manifest"
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in "$TMP/dump.enc" -out "$TMP/dump.sql.gz" 2>/dev/null \
+  || fail "decryption failed (wrong BACKUP_PASSPHRASE?)"
+gunzip -t "$TMP/dump.sql.gz" 2>/dev/null || fail "decrypted backup is not a valid gzip file"
+
+PW=$(openssl rand -hex 16)
+docker rm -f "$CT" >/dev/null 2>&1
+docker run -d --name "$CT" --network none -e POSTGRES_PASSWORD="$PW" postgres:18-alpine >/dev/null \
+  || fail "could not start the throwaway Postgres"
+# TCP on 127.0.0.1 only answers once the image's init has finished (its init server listens on the socket only).
+pg() { docker exec -e PGPASSWORD="$PW" "$@"; }
+ready=0
+for _ in $(seq 1 60); do pg "$CT" pg_isready -q -h 127.0.0.1 -U postgres && { ready=1; break; }; sleep 1; done
+[ "$ready" = 1 ] || fail "throwaway Postgres never became ready"
+pg "$CT" psql -h 127.0.0.1 -U postgres -qc "create role filetransfer" >/dev/null 2>&1
+gunzip -c "$TMP/dump.sql.gz" | pg -i "$CT" psql -h 127.0.0.1 -U postgres -q -v ON_ERROR_STOP=1 >/dev/null 2>"$TMP/load.err" \
+  || fail "loading the dump failed: $(tail -n 1 "$TMP/load.err")"
+
+summary=""
+while IFS='=' read -r key want; do
+  t="${key#count_}"
+  [[ "$t" =~ ^[A-Za-z0-9_]+$ ]] || fail "bad table name in manifest: $t"
+  got=$(pg "$CT" psql -h 127.0.0.1 -U postgres -tAc "select count(*) from public.\"$t\"" 2>/dev/null | tr -d '[:space:]')
+  [ "$got" = "$want" ] || fail "table $t has ${got:-no} rows after restore, the dump had $want"
+  summary+="$t=$got "
+done < <(grep '^count_' "$MAN")
+
+echo "restore-test PASS $NAME: ${summary% }"
+bale_msg "restore-test PASS $NAME: ${summary% }" || exit 1
